@@ -1,0 +1,80 @@
+name: Weekly Skedda calendar
+
+on:
+  schedule:
+    # GitHub cron is UTC only. Budapest is UTC+1 (winter) / UTC+2 (summer), so we
+    # trigger at both 04:07 and 05:07 UTC on Mondays and let the "gate" step keep
+    # only the run that falls in the 06:xx hour in Budapest.
+    - cron: "7 4 * * 1"
+    - cron: "7 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      week_start:
+        description: "Optional Monday to export (YYYY-MM-DD). Empty = current week."
+        required: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: weekly-calendar
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Gate - only 06:xx Budapest time (or manual run)
+        id: gate
+        run: |
+          hour=$(TZ=Europe/Budapest date +%H)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$hour" = "06" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Budapest hour is $hour - skipping this duplicate trigger."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Generate calendar
+        if: steps.gate.outputs.go == 'true'
+        env:
+          SKEDDA_API_KEY: ${{ secrets.SKEDDA_API_KEY }}
+          VENUE_TZ: Europe/Budapest
+          WEEK_START: ${{ github.event.inputs.week_start }}
+          # CUSTOM_FIELD_PREFIX: "Melyik aj"
+          # EXCLUDE_TYPES: "unavailable"
+        run: python generate_calendar.py
+
+      - name: Keep a copy of every week
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: heti-naptar
+          path: site/Heti_naptar_*.html
+          retention-days: 90
+
+      - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.go == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.go == 'true'
+        with:
+          path: site
+
+      - name: Publish to GitHub Pages
+        id: deploy
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/deploy-pages@v4
