@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""
+Weekly Skedda / AllBooked calendar generator.
+
+Pulls every booking occurrence for one Monday-Sunday week from the Skedda API
+(read-only) and renders them into a self-contained, viewable HTML calendar
+(template.html), one column per day, colour-coded by space group.
+
+Only the Python standard library is used (Python 3.9+).
+
+Environment variables
+---------------------
+SKEDDA_API_KEY      (required) API key from Integrations -> Developer
+SKEDDA_API_BASE     API base URL, default https://api.skedda.com
+VENUE_TZ            IANA zone used to cut the week, default Europe/Budapest
+WEEK_START          Monday of the week to export (YYYY-MM-DD). Default: the
+                    Monday of the current week, i.e. when the job runs on
+                    Monday 06:00 it exports Monday..Sunday of that same week.
+                    Use WEEK_OFFSET=1 for "next week" instead.
+WEEK_OFFSET         Whole weeks to shift the default week (default 0)
+CUSTOM_FIELD_PREFIX Name (start of the label, case-insensitive) of the booking
+                    custom field shown in the tooltip. Default "Melyik aj".
+EXCLUDE_TYPES       Comma-separated booking types to leave out, from
+                    internal,user,unavailable,event,service. Default: none.
+OUTPUT_DIR          Where to write files, default ./site
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, time as dtime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+HERE = Path(__file__).resolve().parent
+API_BASE = os.environ.get("SKEDDA_API_BASE", "https://api.skedda.com").rstrip("/")
+PAGE_SIZE = int(os.environ.get("SKEDDA_PAGE_SIZE", "100"))  # API max is 100
+
+HU_MONTHS = ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.",
+             "júl.", "aug.", "szept.", "okt.", "nov.", "dec."]
+
+
+# --------------------------------------------------------------------------- #
+# API access
+# --------------------------------------------------------------------------- #
+class SkeddaError(RuntimeError):
+    pass
+
+
+def api_get(path: str, params: list[tuple[str, str]], api_key: str, retries: int = 5) -> tuple[dict, dict]:
+    """GET one page. Returns (json_body, response_headers). Handles 429/5xx retries."""
+    url = f"{API_BASE}/api/v1/{path}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)  # encodes '+' in offsets as %2B
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+        "User-Agent": "skedda-weekly-calendar/1.0",
+    })
+    for attempt in range(1, retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.load(resp), dict(resp.headers)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            if e.code == 429 or e.code >= 500:
+                wait = int(e.headers.get("Retry-After") or 2 ** attempt)
+                print(f"  {e.code} from API, retrying in {wait}s (attempt {attempt}/{retries})", file=sys.stderr)
+                time.sleep(wait)
+                continue
+            hints = {
+                401: "API key missing, wrong, expired or revoked (check SKEDDA_API_KEY).",
+                403: "This venue's plan does not include API access.",
+                400: "Bad request - a parameter was rejected (the API validates strictly).",
+            }
+            raise SkeddaError(f"HTTP {e.code} for {path}: {hints.get(e.code, '')}\n{body}") from None
+        except urllib.error.URLError as e:
+            if attempt == retries:
+                raise SkeddaError(f"Network error for {path}: {e}") from None
+            time.sleep(2 ** attempt)
+    raise SkeddaError(f"Giving up on {path} after {retries} attempts")
+
+
+def fetch_all(path: str, params: list[tuple[str, str]], api_key: str) -> tuple[list[dict], str | None]:
+    """Follow the forward-only cursor until paging.isLast. Returns (items, venue_timezone)."""
+    items: list[dict] = []
+    tz_name = None
+    cursor = None
+    while True:
+        page_params = list(params) + [("page[pageSize]", str(PAGE_SIZE))]
+        if cursor:
+            page_params.append(("page[after]", cursor))
+        body, _ = api_get(path, page_params, api_key)
+        tz_name = tz_name or body.get("metadata", {}).get("timezone")
+        items.extend(body.get("data", []))
+        paging = body.get("paging") or {}
+        if paging.get("isLast", True) or not paging.get("cursor"):
+            return items, tz_name
+        cursor = paging["cursor"]
+
+
+# --------------------------------------------------------------------------- #
+# Week maths
+# --------------------------------------------------------------------------- #
+def pick_week(tz: ZoneInfo) -> tuple[date, date]:
+    ws = os.environ.get("WEEK_START", "").strip()
+    if ws:
+        monday = date.fromisoformat(ws)
+        if monday.weekday() != 0:
+            raise SystemExit(f"WEEK_START {ws} is not a Monday")
+    else:
+        today = datetime.now(tz).date()
+        monday = today - timedelta(days=today.weekday())
+        monday += timedelta(weeks=int(os.environ.get("WEEK_OFFSET", "0")))
+    return monday, monday + timedelta(days=6)
+
+
+def local_bound(d: date, t: dtime, tz: ZoneInfo) -> str:
+    """ISO-8601 with the correct offset for that local instant (handles DST)."""
+    return datetime.combine(d, t, tzinfo=tz).isoformat(timespec="seconds")
+
+
+# --------------------------------------------------------------------------- #
+# Mapping API occurrences -> calendar rows
+# --------------------------------------------------------------------------- #
+def space_sort_key(name: str) -> tuple[int, str]:
+    # Court / room first, changing rooms ("öltöző") after it. The calendar picks
+    # its colour group from the FIRST space, so the main space must come first.
+    return (1 if "öltöző" in name.lower() else 0, name.lower())
+
+
+def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: str,
+            exclude_types: set[str], week_start: date, week_end: date) -> tuple[list[dict], str]:
+    rows: list[dict] = []
+    field_label = ""
+    for o in occurrences:
+        if str(o.get("type", "")).lower() in exclude_types:
+            continue
+        start, end = o["start"], o["end"]            # e.g. 2026-11-09T08:00:00+01:00 (venue-local)
+        s_day, e_day = start[:10], end[:10]
+        if not (week_start.isoformat() <= s_day <= week_end.isoformat()):
+            continue                                   # started before/after the week
+        if e_day > s_day:                              # crosses midnight: clip to the day column
+            end = f"{s_day}T23:59"
+
+        ids = [(sp.get("id") if isinstance(sp, dict) else sp) for sp in o.get("spaces", [])]
+        names = sorted({space_names.get(i, i) for i in ids}, key=space_sort_key)
+
+        detail = ""
+        for cf in o.get("customFields") or []:
+            if str(cf.get("name", "")).lower().startswith(field_prefix.lower()):
+                field_label = field_label or cf.get("name", "")
+                val = cf.get("value")
+                detail = ", ".join(map(str, val)) if isinstance(val, list) else ("" if val is None else str(val))
+                break
+
+        rows.append({
+            "s": start[:16],
+            "e": end[:16],
+            "t": (o.get("title") or "").strip() or "(cím nélkül)",
+            "sp": ", ".join(names),
+            "d": detail,
+        })
+    rows.sort(key=lambda r: (r["s"], r["e"], r["t"]))
+    return rows, field_label
+
+
+# --------------------------------------------------------------------------- #
+# Rendering
+# --------------------------------------------------------------------------- #
+def hu_day(d: date, with_year: bool = False) -> str:
+    out = f"{HU_MONTHS[d.month - 1]} {d.day}."
+    return f"{d.year}. {out}" if with_year else out
+
+
+def render(rows: list[dict], field_label: str, week_start: date, week_end: date, tz: ZoneInfo) -> str:
+    if rows:
+        first = date.fromisoformat(min(r["s"] for r in rows)[:10])
+        last = date.fromisoformat(max(r["s"] for r in rows)[:10])
+    else:
+        first, last = week_start, week_end
+    title_range = f"{first:%m.%d}–{last:%m.%d}"
+    sub_range = f"{hu_day(first, with_year=True)} – {hu_day(last)}"
+    updated = datetime.now(tz).strftime("%Y.%m.%d %H:%M")
+
+    html = (HERE / "template.html").read_text(encoding="utf-8")
+    if not rows:  # the calendar JS cannot draw an empty week
+        return ("<!DOCTYPE html><html lang='hu'><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                f"<title>Heti naptár – {title_range}</title></head>"
+                "<body style='font:16px system-ui;padding:24px'>"
+                f"<h1>Heti naptár</h1><p>{sub_range}</p>"
+                f"<p>Erre a hétre nincs foglalás. (frissítve: {updated})</p></body></html>")
+
+    # Escape '</' so booking titles can never close the <script> block.
+    data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
+    html = html.replace("/*__DATA__*/[]", data_json, 1)
+    html = html.replace('/*__FIELD_LABEL__*/""', json.dumps(field_label or "Egyéb adat", ensure_ascii=False), 1)
+    html = html.replace("__TITLE_RANGE__", title_range).replace("__SUB_RANGE__", sub_range).replace("__UPDATED__", updated)
+    return html
+
+
+# --------------------------------------------------------------------------- #
+def main() -> int:
+    api_key = os.environ.get("SKEDDA_API_KEY", "").strip()
+    if not api_key:
+        print("SKEDDA_API_KEY is not set.", file=sys.stderr)
+        return 2
+
+    tz = ZoneInfo(os.environ.get("VENUE_TZ", "Europe/Budapest"))
+    week_start, week_end = pick_week(tz)
+    print(f"Week: {week_start} .. {week_end} ({tz.key})")
+
+    # 1) space id -> name (one small call; includes assigned spaces and add-ons)
+    assets, venue_tz = fetch_all("assets", [], api_key)
+    space_names = {a["id"]: a["name"] for a in assets}
+    print(f"Spaces: {len(space_names)}")
+    if venue_tz and venue_tz != tz.key:
+        print(f"WARNING: venue time zone is {venue_tz} but VENUE_TZ is {tz.key}", file=sys.stderr)
+
+    # 2) occurrences for the week (<= 31 days, offsets mandatory)
+    params = [
+        ("filter[dateTimeFrom]", local_bound(week_start, dtime(0, 0, 0), tz)),
+        ("filter[dateTimeTo]", local_bound(week_end, dtime(23, 59, 59), tz)),
+        ("sort[field]", "start"),
+        ("sort[direction]", "asc"),
+    ]
+    occ, _ = fetch_all("booking-occurrences", params, api_key)
+    print(f"Occurrences returned: {len(occ)}")
+
+    exclude = {t.strip().lower() for t in os.environ.get("EXCLUDE_TYPES", "").split(",") if t.strip()}
+    rows, field_label = to_rows(occ, space_names, os.environ.get("CUSTOM_FIELD_PREFIX", "Melyik aj"),
+                                exclude, week_start, week_end)
+    print(f"Calendar rows: {len(rows)}")
+
+    html = render(rows, field_label, week_start, week_end, tz)
+    out = Path(os.environ.get("OUTPUT_DIR", "site"))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.html").write_text(html, encoding="utf-8")
+    dated = out / f"Heti_naptar_{week_start:%Y_%m_%d}.html"
+    dated.write_text(html, encoding="utf-8")
+    print(f"Wrote {out / 'index.html'} and {dated.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SkeddaError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)

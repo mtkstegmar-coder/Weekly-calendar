@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Heti naptár – __TITLE_RANGE__</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#fafaf8;--surface:#fff;--text:#1f2328;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;
+--c0:#dbeafe;--c0t:#1e3a8a;--c1:#fce7f3;--c1t:#831843;--c2:#dcfce7;--c2t:#14532d;--c3:#fef3c7;--c3t:#78350f;--c4:#ede9fe;--c4t:#4c1d95;--c5:#e5e7eb;--c5t:#1f2937}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--surface:#1c1f23;--text:#e8eaed;--muted:#9aa0a6;--line:#2e3238;--accent:#60a5fa;
+--c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb}}
+:root[data-theme="dark"]{--bg:#15171a;--surface:#1c1f23;--text:#e8eaed;--muted:#9aa0a6;--line:#2e3238;--accent:#60a5fa;
+--c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px 8px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--muted);font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:4px 20px 12px;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.wrap{margin:0 12px 24px;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow-x:auto}
+.cal{display:grid;width:max-content;min-width:100%}
+.head{cursor:pointer;user-select:none;position:sticky;top:0;background:var(--surface);z-index:5;border-bottom:1px solid var(--line);padding:8px 6px;text-align:center;font-weight:600}
+.head:hover{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.head.on{color:var(--accent)}
+.head small{display:block;font-weight:400;color:var(--muted)}
+.axis{position:relative}
+.axis div{position:absolute;right:6px;font-size:11px;color:var(--muted);transform:translateY(-50%)}
+.col{position:relative;border-left:1px solid var(--line)}
+.hl{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+.hl.half{border-top-style:dotted;opacity:.6}
+.ev{position:absolute;border-radius:6px;padding:3px 5px;overflow:hidden;font-size:11.5px;line-height:1.25;cursor:default;
+border:1px solid color-mix(in srgb,currentColor 25%,transparent);transition:box-shadow .12s,transform .12s}
+.ev:hover{z-index:20;box-shadow:0 3px 10px rgba(0,0,0,.25);transform:scale(1.02)}
+.ev b{display:block;font-weight:600;overflow-wrap:anywhere}
+.ev span{opacity:.8;display:block;font-size:10.5px}
+.ev.long{padding:4px 2px;text-align:center}
+.ev.long b{writing-mode:vertical-rl;transform:rotate(180deg);height:100%;margin:0 auto;font-size:11px}
+.ev.long span{display:none}
+.ctl{padding:0 20px 8px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
+.ctl input{vertical-align:middle;width:160px}
+.ev .dot{position:absolute;bottom:2px;right:3px;font-style:normal;font-size:9px;font-weight:700;background:rgba(0,0,0,.18);border-radius:4px;padding:0 3px;opacity:1}
+.k0{background:var(--c0);color:var(--c0t)}.k1{background:var(--c1);color:var(--c1t)}.k2{background:var(--c2);color:var(--c2t)}
+.k3{background:var(--c3);color:var(--c3t)}.k4{background:var(--c4);color:var(--c4t)}.k5{background:var(--c5);color:var(--c5t)}
+#tip{position:fixed;z-index:100;pointer-events:none;background:var(--surface);color:var(--text);border:1px solid var(--line);
+border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:10px 12px;max-width:320px;display:none;font-size:13px}
+#tip h3{margin:0 0 4px;font-size:14px}
+#tip .row{color:var(--muted);margin:2px 0}
+#tip .field{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+#tip .field em{display:block;font-style:normal;font-size:11px;color:var(--muted);text-transform:none}
+#tip .field strong{font-size:16px;color:var(--accent)}
+</style></head><body>
+<header><h1>Heti naptár</h1><div class="sub">__SUB_RANGE__ · frissítve: __UPDATED__ · vidd az egeret egy foglalás fölé a részletekért</div></header>
+<div class="ctl"><label>Oszlopszélesség <input type="range" id="lw" min="80" max="240" value="125"></label><span class="sub">Kattints egy nap fejlécére, hogy csak az a nap jelenjen meg szélesen (újra kattintva vissza).</span></div>
+<div class="legend" id="legend"></div>
+<div class="wrap"><div class="cal" id="cal"></div></div>
+<div id="tip"></div>
+<script>
+const DATA=/*__DATA__*/[];
+const FIELD_LABEL=/*__FIELD_LABEL__*/"";
+const PX=72; // px per hour
+const groups=[["Konditerem","Konditerem",0],["Vívóterem","Vívó",1],["Röplabda","Röplabda",2],["Kézilabda|Bal - Kéz","Kézilabda",3],["Kosár","Kosárlabda",4],["Kiscsarnok","Kiscsarnok / RG",5]];
+function grp(sp){const first=sp.split(",")[0];for(const g of groups){if(new RegExp(g[0]).test(first))return g[2]}return 5}
+const hm=s=>s.slice(11,16);
+const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
+const days=[...new Set(DATA.map(d=>d.s.slice(0,10)))].sort();
+const startH=Math.floor(Math.min(...DATA.map(d=>mins(d.s)))/60);
+const endH=Math.ceil(Math.max(...DATA.map(d=>mins(d.e)))/60);
+const H=(endH-startH)*PX;
+const dn=["vasárnap","hétfő","kedd","szerda","csütörtök","péntek","szombat"];
+const cal=document.getElementById("cal"),wrap=document.querySelector(".wrap");
+function lines(c){for(let h=startH;h<endH;h++){for(const half of [0,1]){const l=document.createElement("div");l.className="hl"+(half?" half":"");l.style.top=((h-startH)+half/2)*PX+"px";c.appendChild(l)}}}
+
+const LONG=480,STRIP=24;
+function layout(evs){
+ evs.sort((a,b)=>mins(a.s)-mins(b.s)||mins(b.e)-mins(a.e));
+ const longs=evs.filter(e=>mins(e.e)-mins(e.s)>=LONG),norm=evs.filter(e=>mins(e.e)-mins(e.s)<LONG);
+ let cluster=[],cEnd=-1;const clusters=[];
+ for(const e of norm){if(mins(e.s)>=cEnd&&cluster.length){clusters.push(cluster);cluster=[]}cluster.push(e);cEnd=Math.max(cEnd,mins(e.e))}
+ if(cluster.length)clusters.push(cluster);
+ let mx=1;
+ for(const cl of clusters){const lanes=[];
+  for(const e of cl){let i=lanes.findIndex(end=>end<=mins(e.s));if(i<0){i=lanes.length;lanes.push(0)}lanes[i]=mins(e.e);e.lane=i}
+  cl.forEach(e=>e.lanes=lanes.length);mx=Math.max(mx,lanes.length)}
+ longs.forEach(e=>{e.long=true});
+ return {norm,longs,mx}}
+const tip=document.getElementById("tip");
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function showTip(e,ev){
+ tip.innerHTML="<h3>"+esc(ev.t)+"</h3><div class='row'>🕒 "+hm(ev.s)+" – "+hm(ev.e)+"</div><div class='row'>📍 "+esc(ev.sp||"—")+"</div>"
+ +"<div class='field'><em>"+esc(FIELD_LABEL)+"</em><strong>"+(ev.d?esc(ev.d):"—")+"</strong></div>";
+ tip.style.display="block";moveTip(e)}
+function moveTip(e){const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+14;
+ if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-14;tip.style.left=Math.max(8,x)+"px";tip.style.top=Math.max(8,y)+"px"}
+
+let lw=125,focus=null;
+const byDay={};days.forEach(d=>byDay[d]=layout(DATA.filter(x=>x.s.startsWith(d))));
+function render(){
+ cal.innerHTML="";
+ const vis=focus?[focus]:days;
+ const avail=wrap.clientWidth-52-2;
+ const widths=vis.map(d=>{const L=byDay[d],strip=L.longs.length?STRIP+4:0;
+  let w=L.mx*lw+strip+4; if(focus)w=Math.max(w,avail); return w});
+ cal.style.gridTemplateColumns="52px "+widths.map(w=>w+"px").join(" ");
+ cal.appendChild(Object.assign(document.createElement("div"),{className:"head"}));
+ vis.forEach(d=>{const dt=new Date(d+"T12:00");const h=document.createElement("div");h.className="head"+(focus?" on":"");
+  h.innerHTML=dn[dt.getDay()]+"<small>"+(dt.getMonth()+1)+". "+dt.getDate()+".</small>";
+  h.title=focus?"Vissza a teljes hétre":"Csak ez a nap";
+  h.onclick=()=>{focus=focus?null:d;tip.style.display="none";render()};cal.appendChild(h)});
+ const axis=document.createElement("div");axis.className="axis";axis.style.height=H+"px";
+ for(let h=startH;h<=endH;h++){const t=document.createElement("div");t.style.top=(h-startH)*PX+"px";t.textContent=(h<10?"0":"")+h+":00";axis.appendChild(t)}
+ cal.appendChild(axis);
+ vis.forEach(d=>{const col=document.createElement("div");col.className="col";col.style.height=H+"px";lines(col);
+  const L=byDay[d],off=L.longs.length?STRIP+4:0;
+  const mk=(ev,left,width)=>{
+   const el=document.createElement("div");el.className="ev k"+grp(ev.sp)+(ev.long?" long":"");
+   const top=(mins(ev.s)-startH*60)/60*PX,hgt=(mins(ev.e)-mins(ev.s))/60*PX;
+   el.style.top=top+1+"px";el.style.height=hgt-2+"px";el.style.left=left;el.style.width=width;
+   el.innerHTML=(ev.d&&!ev.long?"<i class='dot'>"+esc(ev.d)+"</i>":"")+"<b>"+esc(ev.t)+"</b><span>"+hm(ev.s)+"–"+hm(ev.e)+"</span>";
+   el.addEventListener("mouseenter",e=>showTip(e,ev));el.addEventListener("mousemove",moveTip);
+   el.addEventListener("mouseleave",()=>tip.style.display="none");
+   el.addEventListener("click",e=>{e.stopPropagation();showTip(e,ev)});
+   col.appendChild(el)};
+  L.longs.forEach(ev=>mk(ev,"2px",STRIP+"px"));
+  L.norm.forEach(ev=>mk(ev,"calc("+off+"px + (100% - "+(off+4)+"px) * "+ev.lane/ev.lanes+" + 2px)","calc((100% - "+(off+4)+"px) / "+ev.lanes+" - 3px)"));
+  cal.appendChild(col)})}
+document.getElementById("lw").oninput=e=>{lw=+e.target.value;render()};
+addEventListener("resize",()=>{if(focus)render()});
+render();
+document.addEventListener("click",e=>{if(!e.target.closest(".ev"))tip.style.display="none"});
+document.getElementById("legend").innerHTML=groups.map(g=>"<span><i class='k"+g[2]+"'></i>"+g[1]+"</span>").join("");
+</script></body></html>
