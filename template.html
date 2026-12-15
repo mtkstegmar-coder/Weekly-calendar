@@ -36,6 +36,7 @@ border:1px solid color-mix(in srgb,currentColor 25%,transparent);transition:box-
 .ev b{display:block;font-weight:600;overflow-wrap:anywhere}
 .ev span{opacity:.8;display:block;font-size:10.5px}
 .ev span strong{font-weight:700}
+.ev .loc{opacity:.9;margin-top:2px;overflow-wrap:anywhere}
 .ev.long{padding:4px 2px;text-align:center}
 .ev.long b{writing-mode:vertical-rl;transform:rotate(180deg);height:100%;margin:0 auto;font-size:11px}
 .ev.long span{display:none}
@@ -118,7 +119,7 @@ function render(){
    const el=document.createElement("div");el.className="ev k"+grp(ev.sp)+(ev.long?" long":"");
    const top=(mins(ev.s)-startH*60)/60*PX,hgt=(mins(ev.e)-mins(ev.s))/60*PX;
    el.style.top=top+1+"px";el.style.height=hgt-2+"px";el.style.left=left;el.style.width=width;
-   el.innerHTML="<b>"+esc(ev.t)+(ev.long&&ev.d?" · "+esc(ev.d):"")+"</b><span>"+hm(ev.s)+"–"+hm(ev.e)+(ev.d?" · <strong>"+esc(ev.d)+"</strong>":"")+"</span>";
+   el.innerHTML="<b>"+esc(ev.t)+(ev.long?(ev.d?" · "+esc(ev.d):"")+(ev.sp?" · "+esc(ev.sp):""):"")+"</b><span>"+hm(ev.s)+"–"+hm(ev.e)+(ev.d?" · <strong>"+esc(ev.d)+"</strong>":"")+"</span>"+(ev.sp?"<span class='loc'>📍 "+esc(ev.sp)+"</span>":"");
    el.addEventListener("mouseenter",e=>showTip(e,ev));el.addEventListener("mousemove",moveTip);
    el.addEventListener("mouseleave",()=>tip.style.display="none");
    el.addEventListener("click",e=>{e.stopPropagation();showTip(e,ev)});
