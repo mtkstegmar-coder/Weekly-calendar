@@ -7,6 +7,7 @@ hover/click for details, click a day header to widen it).
 
 ```
 generate_calendar.py            fetch -> map -> render
+send_email.py                   e-mails the current + next week files (optional)
 template.html                   the calendar page (data is injected at build time)
 .github/workflows/weekly-calendar.yml   Monday schedule + publish
 tests/mock_skedda.py            offline fake API for testing
@@ -64,3 +65,15 @@ Test without the real API: `python3 tests/mock_skedda.py some_calendar.html 8765
 - Within a booking, the main space is listed before changing rooms (the colour group is
   taken from the first space).
 - Beta API: if Skedda changes it, the error text from the API is printed in the run log.
+
+## Added in v2
+
+- **Custom field always visible** inside each booking block (bold, after the time), not only on hover.
+- **Next week** is generated too: `index.html` = current week, `kovetkezo-het.html` = next week.
+- **E-mail** (optional): add these repository secrets and both weeks are attached every Monday:
+  `SMTP_HOST`, `SMTP_PORT` (587 or 465), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_TO`
+  (several recipients separated by commas). Without `SMTP_HOST` the step does nothing.
+  Gmail needs an app password (2-step verification on); Microsoft 365 often has SMTP AUTH
+  disabled - ask your IT admin for the SMTP details.
+- **Wall displays / MagicINFO**: add the page URL as URL content; set `AUTO_REFRESH_SECONDS`
+  (e.g. 900) in the workflow so a screen that stays on the page reloads itself.

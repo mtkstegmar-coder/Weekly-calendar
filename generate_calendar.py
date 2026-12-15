@@ -23,6 +23,10 @@ CUSTOM_FIELD_PREFIX Name (start of the label, case-insensitive) of the booking
 EXCLUDE_TYPES       Comma-separated booking types to leave out, from
                     internal,user,unavailable,event,service. Default: none.
 OUTPUT_DIR          Where to write files, default ./site
+OUTPUT_NAME         File name of the "main" output, default index.html. A copy
+                    named Heti_naptar_<monday>.html is always written as well.
+AUTO_REFRESH_SECONDS  If set (e.g. 900), the page reloads itself that often -
+                    useful for wall displays / digital signage. Default: off.
 """
 from __future__ import annotations
 
@@ -110,6 +114,9 @@ def fetch_all(path: str, params: list[tuple[str, str]], api_key: str) -> tuple[l
 # --------------------------------------------------------------------------- #
 def pick_week(tz: ZoneInfo) -> tuple[date, date]:
     ws = os.environ.get("WEEK_START", "").strip()
+    if ws and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ws):
+        print(f"Ignoring WEEK_START '{ws}' (not a YYYY-MM-DD date); using the current week.")
+        ws = ""
     if ws:
         monday = date.fromisoformat(ws)
         if monday.weekday() != 0:
@@ -202,6 +209,9 @@ def render(rows: list[dict], field_label: str, week_start: date, week_end: date,
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
     html = html.replace("/*__DATA__*/[]", data_json, 1)
     html = html.replace('/*__FIELD_LABEL__*/""', json.dumps(field_label or "Egyéb adat", ensure_ascii=False), 1)
+    refresh = os.environ.get("AUTO_REFRESH_SECONDS", "").strip()
+    if refresh.isdigit() and int(refresh) > 0:
+        html = html.replace("<head>", f'<head><meta http-equiv="refresh" content="{int(refresh)}">', 1)
     html = html.replace("__TITLE_RANGE__", title_range).replace("__SUB_RANGE__", sub_range).replace("__UPDATED__", updated)
     return html
 
@@ -242,10 +252,11 @@ def main() -> int:
     html = render(rows, field_label, week_start, week_end, tz)
     out = Path(os.environ.get("OUTPUT_DIR", "site"))
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(html, encoding="utf-8")
+    main_name = os.environ.get("OUTPUT_NAME", "index.html")
+    (out / main_name).write_text(html, encoding="utf-8")
     dated = out / f"Heti_naptar_{week_start:%Y_%m_%d}.html"
     dated.write_text(html, encoding="utf-8")
-    print(f"Wrote {out / 'index.html'} and {dated.name}")
+    print(f"Wrote {out / main_name} and {dated.name}")
     return 0
 
 
