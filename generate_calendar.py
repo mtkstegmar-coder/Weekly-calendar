@@ -18,10 +18,15 @@ WEEK_START          Monday of the week to export (YYYY-MM-DD). Default: the
                     Monday 06:00 it exports Monday..Sunday of that same week.
                     Use WEEK_OFFSET=1 for "next week" instead.
 WEEK_OFFSET         Whole weeks to shift the default week (default 0)
+                    The page always contains TWO weeks: the chosen week and the next one.
 CUSTOM_FIELD_PREFIX Name (start of the label, case-insensitive) of the booking
                     custom field shown in the tooltip. Default "Melyik aj".
 EXCLUDE_TYPES       Comma-separated booking types to leave out, from
                     internal,user,unavailable,event,service. Default: none.
+FACILITY_A_NAME     Button label for the spaces matched by SPACES_PREFIX/SPACES_INCLUDE
+                    (default "Multicsarnok").
+FACILITY_B_NAME     Button label for all the OTHER spaces (default "Edzőcsarnok").
+                    Bookings that touch both groups appear in both.
 SPACES_PREFIX       Only show spaces whose name starts with this text (case-insensitive),
                     e.g. "Multi " . Several prefixes: separate with ";".
 SPACES_INCLUDE      Only show these spaces, exact names, one per line or separated by ";"
@@ -242,38 +247,17 @@ def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: 
 # --------------------------------------------------------------------------- #
 # Rendering
 # --------------------------------------------------------------------------- #
-def hu_day(d: date, with_year: bool = False) -> str:
-    out = f"{HU_MONTHS[d.month - 1]} {d.day}."
-    return f"{d.year}. {out}" if with_year else out
-
-
-def render(rows: list[dict], field_label: str, week_start: date, week_end: date, tz: ZoneInfo) -> str:
-    if rows:
-        first = date.fromisoformat(min(r["s"] for r in rows)[:10])
-        last = date.fromisoformat(max(r["s"] for r in rows)[:10])
-    else:
-        first, last = week_start, week_end
-    title_range = f"{first:%m.%d}–{last:%m.%d}"
-    sub_range = f"{hu_day(first, with_year=True)} – {hu_day(last)}"
-    updated = datetime.now(tz).strftime("%Y.%m.%d %H:%M")
-
+def render(model: dict, field_label: str) -> str:
     html = (HERE / "template.html").read_text(encoding="utf-8")
-    if not rows:  # the calendar JS cannot draw an empty week
-        return ("<!DOCTYPE html><html lang='hu'><head><meta charset='utf-8'>"
-                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                f"<title>Heti naptár – {title_range}</title></head>"
-                "<body style='font:16px system-ui;padding:24px'>"
-                f"<h1>Heti naptár</h1><p>{sub_range}</p>"
-                f"<p>Erre a hétre nincs foglalás. (frissítve: {updated})</p></body></html>")
-
     # Escape '</' so booking titles can never close the <script> block.
-    data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
-    html = html.replace("/*__DATA__*/[]", data_json, 1)
+    data_json = json.dumps(model, ensure_ascii=False).replace("</", "<\\/")
+    placeholder = '/*__MODEL__*/{"updated":"","facilities":[]}'
+    assert placeholder in html, "template.html does not match this generate_calendar.py - upload both files"
+    html = html.replace(placeholder, data_json, 1)
     html = html.replace('/*__FIELD_LABEL__*/""', json.dumps(field_label or "Egyéb adat", ensure_ascii=False), 1)
     refresh = os.environ.get("AUTO_REFRESH_SECONDS", "").strip()
     if refresh.isdigit() and int(refresh) > 0:
         html = html.replace("<head>", f'<head><meta http-equiv="refresh" content="{int(refresh)}">', 1)
-    html = html.replace("__TITLE_RANGE__", title_range).replace("__SUB_RANGE__", sub_range).replace("__UPDATED__", updated)
     return html
 
 
@@ -285,8 +269,9 @@ def main() -> int:
         return 2
 
     tz = ZoneInfo(os.environ.get("VENUE_TZ", "Europe/Budapest"))
-    week_start, week_end = pick_week(tz)
-    print(f"Week: {week_start} .. {week_end} ({tz.key})")
+    week_start, _ = pick_week(tz)
+    weeks = [week_start, week_start + timedelta(days=7)]          # current week + next week
+    print(f"Weeks: {weeks[0]} .. {weeks[0] + timedelta(days=6)}  and  {weeks[1]} .. {weeks[1] + timedelta(days=6)} ({tz.key})")
 
     # 1) space id -> name (one small call; includes assigned spaces and add-ons)
     assets, venue_tz = fetch_all("assets", [], api_key)
@@ -296,29 +281,45 @@ def main() -> int:
     if venue_tz and venue_tz != tz.key:
         print(f"WARNING: venue time zone is {venue_tz} but VENUE_TZ is {tz.key}", file=sys.stderr)
 
-    # 2) occurrences for the week (<= 31 days, offsets mandatory)
+    # 2) ONE read for both weeks (14 days, well under the 31-day limit; offsets mandatory)
     params = [
-        ("filter[dateTimeFrom]", local_bound(week_start, dtime(0, 0, 0), tz)),
-        ("filter[dateTimeTo]", local_bound(week_end, dtime(23, 59, 59), tz)),
+        ("filter[dateTimeFrom]", local_bound(weeks[0], dtime(0, 0, 0), tz)),
+        ("filter[dateTimeTo]", local_bound(weeks[1] + timedelta(days=6), dtime(23, 59, 59), tz)),
         ("sort[field]", "start"),
         ("sort[direction]", "asc"),
     ]
     occ, _ = fetch_all("booking-occurrences", params, api_key)
     print(f"Occurrences returned: {len(occ)}")
 
+    # 3) split into facilities x weeks
+    if allowed_ids is None:
+        facilities = [("all", os.environ.get("FACILITY_A_NAME", "Összes"), None)]
+    else:
+        facilities = [
+            ("multi", os.environ.get("FACILITY_A_NAME", "Multicsarnok"), allowed_ids),
+            ("edzo", os.environ.get("FACILITY_B_NAME", "Edzőcsarnok"), set(space_names) - allowed_ids),
+        ]
     exclude = {t.strip().lower() for t in os.environ.get("EXCLUDE_TYPES", "").split(",") if t.strip()}
-    rows, field_label = to_rows(occ, space_names, os.environ.get("CUSTOM_FIELD_PREFIX", "Melyik aj"),
-                                exclude, week_start, week_end, allowed_ids)
-    print(f"Calendar rows: {len(rows)}")
+    prefix = os.environ.get("CUSTOM_FIELD_PREFIX", "Melyik aj")
+    model_facilities, field_label = [], ""
+    for key, label, ids in facilities:
+        wk_out = []
+        for ws in weeks:
+            rows, fl = to_rows(occ, space_names, prefix, exclude, ws, ws + timedelta(days=6), ids)
+            field_label = field_label or fl
+            wk_out.append({"start": ws.isoformat(), "rows": rows})
+            print(f"  {label:<14} week {ws}: {len(rows)} blocks")
+        model_facilities.append({"key": key, "label": label, "weeks": wk_out})
+    model = {"updated": datetime.now(tz).strftime("%Y.%m.%d %H:%M"), "facilities": model_facilities}
 
-    html = render(rows, field_label, week_start, week_end, tz)
+    html = render(model, field_label)
     out = Path(os.environ.get("OUTPUT_DIR", "site"))
     out.mkdir(parents=True, exist_ok=True)
     main_name = os.environ.get("OUTPUT_NAME", "index.html")
     (out / main_name).write_text(html, encoding="utf-8")
-    dated = out / f"Heti_naptar_{week_start:%Y_%m_%d}.html"
+    dated = out / f"Heti_naptar_{weeks[0]:%Y_%m_%d}.html"
     dated.write_text(html, encoding="utf-8")
-    print(f"Wrote {out / main_name} and {dated.name}")
+    print(f"Wrote {out / main_name} and {dated.name} ({len(html) // 1024} KB)")
     return 0
 
 

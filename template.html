@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Heti naptár – __TITLE_RANGE__</title>
+<title>Heti naptár</title>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#fafaf8;--surface:#fff;--text:#1f2328;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;
@@ -52,25 +52,31 @@ border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:10px 12px;max-w
 #tip .field{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 #tip .field em{display:block;font-style:normal;font-size:11px;color:var(--muted);text-transform:none}
 #tip .field strong{font-size:16px;color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;padding:4px 20px 10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-weight:600;background:var(--surface);color:var(--text);border:0;padding:8px 16px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button:hover{background:var(--line)}
+.seg button.on{background:var(--accent);color:#fff}
 </style></head><body>
-<header><h1>Heti naptár</h1><div class="sub">__SUB_RANGE__ · frissítve: __UPDATED__ · vidd az egeret egy foglalás fölé a részletekért</div></header>
+<header><h1 id="ttl">Heti naptár</h1><div class="sub" id="sub"></div></header>
+<div class="bar"><div class="seg" id="facBtns"></div><div class="seg" id="weekBtns"></div></div>
 <div class="ctl"><label>Oszlopszélesség <input type="range" id="lw" min="80" max="240" value="125"></label><span class="sub">Kattints egy nap fejlécére, hogy csak az a nap jelenjen meg szélesen (újra kattintva vissza).</span></div>
 <div class="legend" id="legend"></div>
 <div class="wrap"><div class="cal" id="cal"></div></div>
 <div id="tip"></div>
 <script>
-const DATA=/*__DATA__*/[];
+const MODEL=/*__MODEL__*/{"updated":"","facilities":[]};
 const FIELD_LABEL=/*__FIELD_LABEL__*/"";
 const PX=72; // px per hour
 const groups=[["Konditerem","Konditerem",0],["Vívóterem","Vívó",1],["Röplabda","Röplabda",2],["Kézilabda|Bal - Kéz","Kézilabda",3],["Kosár","Kosárlabda",4],["Kiscsarnok","Kiscsarnok / RG",5],["SKYBOX","SKYBOX",6],["^$","Egyéb",7]];
 function grp(sp){const first=sp.split(",")[0];for(const g of groups){if(new RegExp(g[0]).test(first))return g[2]}return 7}
 const hm=s=>s.slice(11,16);
 const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
-const days=[...new Set(DATA.map(d=>d.s.slice(0,10)))].sort();
-const startH=0; // fixed full-day grid: 00:00 - 24:00
-const endH=24;
-const H=(endH-startH)*PX;
+const startH=0,endH=24,H=(endH-startH)*PX; // fixed full-day grid: 00:00 - 24:00
 const dn=["vasárnap","hétfő","kedd","szerda","csütörtök","péntek","szombat"];
+const MON=["jan.","febr.","márc.","ápr.","máj.","jún.","júl.","aug.","szept.","okt.","nov.","dec."];
+const WEEK_LABELS=["Jelenlegi hét","Következő hét"];
 const cal=document.getElementById("cal"),wrap=document.querySelector(".wrap");
 function lines(c){for(let h=startH;h<endH;h++){for(const half of [0,1]){const l=document.createElement("div");l.className="hl"+(half?" half":"");l.style.top=((h-startH)+half/2)*PX+"px";c.appendChild(l)}}}
 
@@ -96,8 +102,11 @@ function showTip(e,ev){
 function moveTip(e){const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+14;
  if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-14;tip.style.left=Math.max(8,x)+"px";tip.style.top=Math.max(8,y)+"px"}
 
-let lw=125,focus=null;
-const byDay={};days.forEach(d=>byDay[d]=layout(DATA.filter(x=>x.s.startsWith(d))));
+let lw=125,focus=null,fi=0,wi=0,days=[],byDay={};
+const pad=n=>(n<10?"0":"")+n;
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const fmt=d=>MON[d.getMonth()]+" "+d.getDate()+".";
+function weekDays(start){const b=new Date(start+"T12:00");return [0,1,2,3,4,5,6].map(i=>{const d=new Date(b);d.setDate(b.getDate()+i);return ymd(d)})}
 function render(){
  cal.innerHTML="";
  const vis=focus?[focus]:days;
@@ -129,8 +138,33 @@ function render(){
   cal.appendChild(col)})}
 document.getElementById("lw").oninput=e=>{lw=+e.target.value;render()};
 addEventListener("resize",()=>{if(focus)render()});
-render();
 document.addEventListener("click",e=>{if(!e.target.closest(".ev"))tip.style.display="none"});
-const present=new Set(DATA.map(e=>grp(e.sp)));
-document.getElementById("legend").innerHTML=groups.filter(g=>present.has(g[2])).map(g=>"<span><i class='k"+g[2]+"'></i>"+g[1]+"</span>").join("");
+
+const facBox=document.getElementById("facBtns"),weekBox=document.getElementById("weekBtns");
+function setView(f,w){
+ fi=f;wi=w;focus=null;tip.style.display="none";
+ const fac=MODEL.facilities[fi],wk=fac.weeks[wi],rows=wk.rows;
+ days=weekDays(wk.start);
+ byDay={};days.forEach(d=>byDay[d]=layout(rows.filter(x=>x.s.startsWith(d))));
+ const a=new Date(days[0]+"T12:00"),b=new Date(days[6]+"T12:00");
+ const ttl="Heti naptár – "+fac.label;
+ document.getElementById("ttl").textContent=ttl;document.title=ttl+" ("+days[0]+")";
+ document.getElementById("sub").textContent=a.getFullYear()+". "+fmt(a)+" – "+fmt(b)+" · frissítve: "+MODEL.updated+" · vidd az egeret egy foglalás fölé a részletekért";
+ [...facBox.children].forEach((x,i)=>x.classList.toggle("on",i===fi));
+ [...weekBox.children].forEach((x,i)=>x.classList.toggle("on",i===wi));
+ const present=new Set(rows.map(e=>grp(e.sp)));
+ document.getElementById("legend").innerHTML=rows.length
+  ?groups.filter(g=>present.has(g[2])).map(g=>"<span><i class='k"+g[2]+"'></i>"+g[1]+"</span>").join("")
+  :"Erre a hétre nincs foglalás.";
+ try{history.replaceState(null,"","#"+fac.key+"-"+wi)}catch(e){}
+ render()}
+
+MODEL.facilities.forEach((f,i)=>{const bt=document.createElement("button");bt.textContent=f.label;bt.onclick=()=>setView(i,wi);facBox.appendChild(bt)});
+if(MODEL.facilities.length<2)facBox.style.display="none";
+const nWeeks=MODEL.facilities.length?MODEL.facilities[0].weeks.length:0;
+for(let i=0;i<nWeeks;i++){const bt=document.createElement("button");bt.textContent=WEEK_LABELS[i]||("+"+i+" hét");bt.onclick=()=>setView(fi,i);weekBox.appendChild(bt)}
+if(nWeeks<2)weekBox.style.display="none";
+let f0=0,w0=0;const hh=/^#([a-z0-9]+)-(\d)$/.exec(location.hash);
+if(hh){const i=MODEL.facilities.findIndex(f=>f.key===hh[1]);if(i>=0){f0=i;if(+hh[2]<nWeeks)w0=+hh[2]}}
+if(MODEL.facilities.length)setView(f0,w0);
 </script></body></html>

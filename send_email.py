@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Send the generated weekly calendars (current + next week) by e-mail.
+Send the generated weekly calendar file (current + next week, both facilities) by e-mail.
 
 Standard library only. Reads the files Heti_naptar_YYYY_MM_DD.html from OUTPUT_DIR
 (default ./site) and attaches them. If SMTP_HOST is not set, it does nothing.
@@ -37,26 +37,21 @@ def week_label(path: Path) -> str:
 
 
 def build_message(files: list[Path], sender: str, recipients: list[str], pages_url: str = "") -> EmailMessage:
-    labels = [week_label(f) for f in files]
+    f = files[-1]                                   # one file per week: it holds current + next week, both facilities
     msg = EmailMessage()
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
-    msg["Subject"] = "Heti naptár – " + " és ".join(f"{l}. hét" for l in labels)
+    msg["Subject"] = f"Heti naptár – {week_label(f)}. hét és a következő hét"
 
     lines = ["Szia!", "",
-             "Mellékelve a heti foglalási naptár (aktuális és következő hét):"]
-    lines += [f"  • {week_label(f)}. hétfővel kezdődő hét – {f.name}" for f in files]
-    lines += ["", "A mellékletek önálló HTML fájlok: mentsd le és nyisd meg böngészőben.",
-              "Egy foglalás fölé víve az egeret (vagy rákoppintva) megjelennek a részletek."]
+             "Mellékelve a heti foglalási naptár (Multicsarnok és Edzőcsarnok, jelenlegi és következő hét).",
+             "A mellékelt HTML fájlt mentsd le és nyisd meg böngészőben; a gombokkal válthatsz",
+             "a csarnokok és a hetek között. Egy foglalás fölé víve az egeret (vagy rákoppintva) megjelennek a részletek."]
     if pages_url:
-        base = pages_url.rstrip("/")
-        lines += ["", "Online verzió (mindig a friss állapot):",
-                  f"  Aktuális hét:   {base}/", f"  Következő hét:  {base}/kovetkezo-het.html"]
+        lines += ["", "Online verzió (mindig a friss állapot):", f"  {pages_url.rstrip('/')}/"]
     lines += ["", "Ez egy automatikus üzenet."]
     msg.set_content("\n".join(lines))
-
-    for f in files:
-        msg.add_attachment(f.read_bytes(), maintype="text", subtype="html", filename=f.name)
+    msg.add_attachment(f.read_bytes(), maintype="text", subtype="html", filename=f.name)
     return msg
 
 
