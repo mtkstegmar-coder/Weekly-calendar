@@ -2,8 +2,10 @@ name: Weekly Skedda calendar
 
 on:
   schedule:
-    - cron: "7 4 * * 1"
-    - cron: "7 5 * * 1"
+    # Every 2 hours at minute 07 (UTC). The page is rebuilt each time, so new bookings show up
+    # within ~2 hours. Only the FIRST run on Monday morning (06:xx-07:xx Budapest time) also
+    # keeps a backup copy and sends the e-mail.
+    - cron: "7 */2 * * *"
   workflow_dispatch:
     inputs:
       week_start:
@@ -27,6 +29,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
+      # Spaces of the MULTICSARNOK calendar. Every other space goes to EDZOCSARNOK.
       SPACES_INCLUDE: |
         Multi Kiscsarnok/ RG
         Multi Kiscsarnok/RG öltözők
@@ -68,51 +71,39 @@ jobs:
         Sportolói parkoló
         Edzőcsarnok melletti parkoló
         Napelemes parkoló
+      # FACILITY_A_NAME: "Multicsarnok"
+      # FACILITY_B_NAME: "Edzőcsarnok"
+      # AUTO_REFRESH_SECONDS: "7200"     # page reloads itself (for a screen that stays open)
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Gate - only 06:xx Budapest time (or manual run)
-        id: gate
+      - name: Is this the weekly run
+        id: when
         run: |
+          dow=$(TZ=Europe/Budapest date +%u)
           hour=$(TZ=Europe/Budapest date +%H)
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$hour" = "06" ]; then
-            echo "go=true" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$dow" = "1" ] && { [ "$hour" = "06" ] || [ "$hour" = "07" ]; }; then
+            echo "weekly=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Budapest hour is $hour - skipping this duplicate trigger."
-            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "weekly=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
-        if: steps.gate.outputs.go == 'true'
 
       - uses: actions/setup-python@v5
-        if: steps.gate.outputs.go == 'true'
         with:
           python-version: "3.12"
 
-      - name: Generate CURRENT week  ->  index.html
-        if: steps.gate.outputs.go == 'true'
+      - name: Generate calendar (current + next week, both facilities)
         env:
           SKEDDA_API_KEY: ${{ secrets.SKEDDA_API_KEY }}
           VENUE_TZ: Europe/Budapest
           WEEK_START: ${{ github.event.inputs.week_start }}
-          OUTPUT_NAME: index.html
-          # AUTO_REFRESH_SECONDS: "900"
         run: python generate_calendar.py
 
-      - name: Generate NEXT week  ->  kovetkezo-het.html
-        if: steps.gate.outputs.go == 'true'
-        env:
-          SKEDDA_API_KEY: ${{ secrets.SKEDDA_API_KEY }}
-          VENUE_TZ: Europe/Budapest
-          WEEK_OFFSET: "1"
-          OUTPUT_NAME: kovetkezo-het.html
-          # AUTO_REFRESH_SECONDS: "900"
-        run: python generate_calendar.py
-
-      - name: E-mail both weeks (skipped if SMTP secrets are not set)
-        if: steps.gate.outputs.go == 'true' && (github.event_name == 'schedule' || github.event.inputs.send_email == 'true')
+      - name: E-mail the calendar (skipped if SMTP secrets are not set)
+        if: steps.when.outputs.weekly == 'true' || github.event.inputs.send_email == 'true'
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
@@ -123,23 +114,20 @@ jobs:
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python send_email.py
 
-      - name: Keep a copy of every week
-        if: steps.gate.outputs.go == 'true'
+      - name: Keep one backup copy per week (15 days)
+        if: steps.when.outputs.weekly == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: heti-naptar
           path: site/Heti_naptar_*.html
-          retention-days: 90
+          retention-days: 15
 
       - uses: actions/configure-pages@v5
-        if: steps.gate.outputs.go == 'true'
 
       - uses: actions/upload-pages-artifact@v3
-        if: steps.gate.outputs.go == 'true'
         with:
           path: site
 
       - name: Publish to GitHub Pages
         id: deploy
-        if: steps.gate.outputs.go == 'true'
         uses: actions/deploy-pages@v4
