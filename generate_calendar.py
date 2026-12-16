@@ -22,6 +22,12 @@ CUSTOM_FIELD_PREFIX Name (start of the label, case-insensitive) of the booking
                     custom field shown in the tooltip. Default "Melyik aj".
 EXCLUDE_TYPES       Comma-separated booking types to leave out, from
                     internal,user,unavailable,event,service. Default: none.
+SPACES_PREFIX       Only show spaces whose name starts with this text (case-insensitive),
+                    e.g. "Multi " . Several prefixes: separate with ";".
+SPACES_INCLUDE      Only show these spaces, exact names, one per line or separated by ";"
+                    (case, spaces and "/ " spacing are ignored). Can be combined with
+                    SPACES_PREFIX (a space is kept if it matches either). If neither is
+                    set, all spaces are shown.
 OUTPUT_DIR          Where to write files, default ./site
 OUTPUT_NAME         File name of the "main" output, default index.html. A copy
                     named Heti_naptar_<monday>.html is always written as well.
@@ -134,6 +140,47 @@ def local_bound(d: date, t: dtime, tz: ZoneInfo) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# Space filter (which spaces belong to this calendar)
+# --------------------------------------------------------------------------- #
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", "", text).casefold()
+
+
+def choose_spaces(space_names: dict[str, str]) -> set[str] | None:
+    """Return the ids of spaces to keep, or None when no filter is configured."""
+    prefixes = [p.casefold() for p in os.environ.get("SPACES_PREFIX", "").split(";") if p.strip()]
+    wanted_raw = [n.strip() for n in re.split(r"[;\n]", os.environ.get("SPACES_INCLUDE", "")) if n.strip()]
+    wanted = {_norm(n): n for n in wanted_raw}
+    if not prefixes and not wanted:
+        return None
+
+    keep: set[str] = set()
+    matched_names: set[str] = set()
+    for sid, name in space_names.items():
+        if any(name.casefold().startswith(p) for p in prefixes):
+            keep.add(sid)
+        elif _norm(name) in wanted:
+            keep.add(sid)
+        if _norm(name) in wanted:
+            matched_names.add(_norm(name))
+
+    print("Spaces INCLUDED in this calendar:")
+    for n in sorted(space_names[i] for i in keep):
+        print(f"   + {n}")
+    print("Spaces left out (belong to another calendar):")
+    for n in sorted(space_names[i] for i in space_names if i not in keep):
+        print(f"   - {n}")
+    for key, original in wanted.items():
+        if key not in matched_names:
+            print(f"WARNING: SPACES_INCLUDE entry not found in Skedda: '{original}'", file=sys.stderr)
+    if not keep:
+        raise SkeddaError("The space filter matched no spaces at all, so the calendar would be empty. "
+                          "Check SPACES_PREFIX / SPACES_INCLUDE. Spaces in Skedda: "
+                          + "; ".join(sorted(space_names.values())))
+    return keep
+
+
+# --------------------------------------------------------------------------- #
 # Mapping API occurrences -> calendar rows
 # --------------------------------------------------------------------------- #
 def space_sort_key(name: str) -> tuple[int, str]:
@@ -143,7 +190,8 @@ def space_sort_key(name: str) -> tuple[int, str]:
 
 
 def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: str,
-            exclude_types: set[str], week_start: date, week_end: date) -> tuple[list[dict], str]:
+            exclude_types: set[str], week_start: date, week_end: date,
+            allowed_ids: set[str] | None = None) -> tuple[list[dict], str]:
     rows: list[dict] = []
     field_label = ""
     for o in occurrences:
@@ -157,6 +205,10 @@ def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: 
             end = f"{s_day}T23:59"
 
         ids = [(sp.get("id") if isinstance(sp, dict) else sp) for sp in o.get("spaces", [])]
+        if allowed_ids is not None:
+            ids = [i for i in ids if i in allowed_ids]   # keep only this calendar's spaces
+            if not ids:
+                continue                                  # booking is entirely in another facility
         names = sorted({space_names.get(i, i) for i in ids}, key=space_sort_key)
 
         detail = ""
@@ -230,7 +282,8 @@ def main() -> int:
     # 1) space id -> name (one small call; includes assigned spaces and add-ons)
     assets, venue_tz = fetch_all("assets", [], api_key)
     space_names = {a["id"]: a["name"] for a in assets}
-    print(f"Spaces: {len(space_names)}")
+    print(f"Spaces in Skedda: {len(space_names)}")
+    allowed_ids = choose_spaces(space_names)
     if venue_tz and venue_tz != tz.key:
         print(f"WARNING: venue time zone is {venue_tz} but VENUE_TZ is {tz.key}", file=sys.stderr)
 
@@ -246,7 +299,7 @@ def main() -> int:
 
     exclude = {t.strip().lower() for t in os.environ.get("EXCLUDE_TYPES", "").split(",") if t.strip()}
     rows, field_label = to_rows(occ, space_names, os.environ.get("CUSTOM_FIELD_PREFIX", "Melyik aj"),
-                                exclude, week_start, week_end)
+                                exclude, week_start, week_end, allowed_ids)
     print(f"Calendar rows: {len(rows)}")
 
     html = render(rows, field_label, week_start, week_end, tz)

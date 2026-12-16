@@ -5,12 +5,12 @@
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#fafaf8;--surface:#fff;--text:#1f2328;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;
---c0:#dbeafe;--c0t:#1e3a8a;--c1:#fce7f3;--c1t:#831843;--c2:#dcfce7;--c2t:#14532d;--c3:#fef3c7;--c3t:#78350f;--c4:#ede9fe;--c4t:#4c1d95;--c5:#e5e7eb;--c5t:#1f2937}
+--c0:#dbeafe;--c0t:#1e3a8a;--c1:#fce7f3;--c1t:#831843;--c2:#dcfce7;--c2t:#14532d;--c3:#fef3c7;--c3t:#78350f;--c4:#ede9fe;--c4t:#4c1d95;--c5:#e5e7eb;--c5t:#1f2937;--c6:#ccfbf1;--c6t:#134e4a;--c7:#e0e7ff;--c7t:#312e81}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--surface:#1c1f23;--text:#e8eaed;--muted:#9aa0a6;--line:#2e3238;--accent:#60a5fa;
---c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb}}
+--c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb;--c6:#134e4a;--c6t:#ccfbf1;--c7:#312e81;--c7t:#e0e7ff}}
 :root[data-theme="dark"]{--bg:#15171a;--surface:#1c1f23;--text:#e8eaed;--muted:#9aa0a6;--line:#2e3238;--accent:#60a5fa;
---c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb}
+--c0:#1e3a5f;--c0t:#cfe3ff;--c1:#5b1f3e;--c1t:#ffd6e8;--c2:#1c4a2e;--c2t:#c9f2d6;--c3:#5a4410;--c3t:#fde9b0;--c4:#3d2e6b;--c4t:#e0d6ff;--c5:#33373d;--c5t:#e5e7eb;--c6:#134e4a;--c6t:#ccfbf1;--c7:#312e81;--c7t:#e0e7ff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{padding:16px 20px 8px}
@@ -44,7 +44,7 @@ border:1px solid color-mix(in srgb,currentColor 25%,transparent);transition:box-
 .ctl input{vertical-align:middle;width:160px}
 .ev .dot{position:absolute;bottom:2px;right:3px;font-style:normal;font-size:9px;font-weight:700;background:rgba(0,0,0,.18);border-radius:4px;padding:0 3px;opacity:1}
 .k0{background:var(--c0);color:var(--c0t)}.k1{background:var(--c1);color:var(--c1t)}.k2{background:var(--c2);color:var(--c2t)}
-.k3{background:var(--c3);color:var(--c3t)}.k4{background:var(--c4);color:var(--c4t)}.k5{background:var(--c5);color:var(--c5t)}
+.k3{background:var(--c3);color:var(--c3t)}.k4{background:var(--c4);color:var(--c4t)}.k5{background:var(--c5);color:var(--c5t)}.k6{background:var(--c6);color:var(--c6t)}.k7{background:var(--c7);color:var(--c7t)}
 #tip{position:fixed;z-index:100;pointer-events:none;background:var(--surface);color:var(--text);border:1px solid var(--line);
 border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:10px 12px;max-width:320px;display:none;font-size:13px}
 #tip h3{margin:0 0 4px;font-size:14px}
@@ -62,8 +62,8 @@ border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.28);padding:10px 12px;max-w
 const DATA=/*__DATA__*/[];
 const FIELD_LABEL=/*__FIELD_LABEL__*/"";
 const PX=72; // px per hour
-const groups=[["Konditerem","Konditerem",0],["Vívóterem","Vívó",1],["Röplabda","Röplabda",2],["Kézilabda|Bal - Kéz","Kézilabda",3],["Kosár","Kosárlabda",4],["Kiscsarnok","Kiscsarnok / RG",5]];
-function grp(sp){const first=sp.split(",")[0];for(const g of groups){if(new RegExp(g[0]).test(first))return g[2]}return 5}
+const groups=[["Konditerem","Konditerem",0],["Vívóterem","Vívó",1],["Röplabda","Röplabda",2],["Kézilabda|Bal - Kéz","Kézilabda",3],["Kosár","Kosárlabda",4],["Kiscsarnok","Kiscsarnok / RG",5],["SKYBOX","SKYBOX",6],["^$","Egyéb",7]];
+function grp(sp){const first=sp.split(",")[0];for(const g of groups){if(new RegExp(g[0]).test(first))return g[2]}return 7}
 const hm=s=>s.slice(11,16);
 const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
 const days=[...new Set(DATA.map(d=>d.s.slice(0,10)))].sort();
@@ -131,5 +131,6 @@ document.getElementById("lw").oninput=e=>{lw=+e.target.value;render()};
 addEventListener("resize",()=>{if(focus)render()});
 render();
 document.addEventListener("click",e=>{if(!e.target.closest(".ev"))tip.style.display="none"});
-document.getElementById("legend").innerHTML=groups.map(g=>"<span><i class='k"+g[2]+"'></i>"+g[1]+"</span>").join("");
+const present=new Set(DATA.map(e=>grp(e.sp)));
+document.getElementById("legend").innerHTML=groups.filter(g=>present.has(g[2])).map(g=>"<span><i class='k"+g[2]+"'></i>"+g[1]+"</span>").join("");
 </script></body></html>
