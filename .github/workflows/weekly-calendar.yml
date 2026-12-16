@@ -26,6 +26,48 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SPACES_INCLUDE: |
+        Multi Kiscsarnok/ RG
+        Multi Kiscsarnok/RG öltözők
+        Multi Kiscsarnok/ RG Raktár
+        Multi Kézilabda öltözők
+        Multi Kézilabda fali lelátó
+        Multi Kézilabda pálya
+        Multi Kosárlabda pálya
+        Multi Kosár öltözők
+        Multi Röplabda 1.pálya
+        Multi Röplabda 2.pálya
+        Multi Röplabda öltözők
+        Multi Büfé előtér
+        Multi Konditerem
+        Multi Sajtószobák
+        Multi Sportolói folyosó
+        M.Nyugati hosszú folyosó mosdó
+        Nyugati mosdó mögötti ruhatár
+        Multi Versenybírói szoba
+        Multi Dopping szoba
+        Multi Orvosi szoba
+        Vendég öltöző B055, B056, B057
+        Multi Büfé földszint mosdó
+        Multi Sakk-Bridzs terem mosdók
+        Multi Sakk-Bridzs terem
+        Multi Étterem mögötti mosdók
+        Multi VIP Lounge
+        Multi Déli galéria
+        Multi Főbejárat, előcsarnok
+        Multi Belső kerengő
+        Külső kerengők, Déli, Park old
+        Multi Déli oldal, Klub szoba
+        Multi Déli oldal 1.em. mosdók
+        Multi SKYBOX
+        TSE
+        Labdarugó pálya 1.számú
+        Labdarugó pálya 2.számú
+        Öltöző konténerek 1,2,3,4
+        Sportolói parkoló
+        Edzőcsarnok melletti parkoló
+        Napelemes parkoló
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
