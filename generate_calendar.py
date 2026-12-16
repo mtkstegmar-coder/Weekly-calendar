@@ -198,11 +198,19 @@ def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: 
         if str(o.get("type", "")).lower() in exclude_types:
             continue
         start, end = o["start"], o["end"]            # e.g. 2026-11-09T08:00:00+01:00 (venue-local)
-        s_day, e_day = start[:10], end[:10]
-        if not (week_start.isoformat() <= s_day <= week_end.isoformat()):
-            continue                                   # started before/after the week
-        if e_day > s_day:                              # crosses midnight: clip to the day column
-            end = f"{s_day}T23:59"
+        s_day, e_day = date.fromisoformat(start[:10]), date.fromisoformat(end[:10])
+        # One block per calendar day: a booking 22:00 -> 02:00 becomes 22:00-23:59 on day 1
+        # and 00:00-02:00 on day 2. Only days inside the exported week are kept.
+        segments = []
+        d = max(s_day, week_start)
+        while d <= min(e_day, week_end):
+            seg_s = start[:16] if d == s_day else f"{d.isoformat()}T00:00"
+            seg_e = end[:16] if d == e_day else f"{d.isoformat()}T23:59"
+            if seg_s < seg_e:                         # skips an empty piece when a booking ends exactly at 00:00
+                segments.append((seg_s, seg_e))
+            d += timedelta(days=1)
+        if not segments:
+            continue
 
         ids = [(sp.get("id") if isinstance(sp, dict) else sp) for sp in o.get("spaces", [])]
         if allowed_ids is not None:
@@ -219,13 +227,14 @@ def to_rows(occurrences: list[dict], space_names: dict[str, str], field_prefix: 
                 detail = ", ".join(map(str, val)) if isinstance(val, list) else ("" if val is None else str(val))
                 break
 
-        rows.append({
-            "s": start[:16],
-            "e": end[:16],
-            "t": (o.get("title") or "").strip() or "(cím nélkül)",
-            "sp": ", ".join(names),
-            "d": detail,
-        })
+        for seg_s, seg_e in segments:
+            rows.append({
+                "s": seg_s,
+                "e": seg_e,
+                "t": (o.get("title") or "").strip() or "(cím nélkül)",
+                "sp": ", ".join(names),
+                "d": detail,
+            })
     rows.sort(key=lambda r: (r["s"], r["e"], r["t"]))
     return rows, field_label
 

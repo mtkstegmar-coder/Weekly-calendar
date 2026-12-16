@@ -67,8 +67,8 @@ function grp(sp){const first=sp.split(",")[0];for(const g of groups){if(new RegE
 const hm=s=>s.slice(11,16);
 const mins=s=>+s.slice(11,13)*60+ +s.slice(14,16);
 const days=[...new Set(DATA.map(d=>d.s.slice(0,10)))].sort();
-const startH=Math.floor(Math.min(...DATA.map(d=>mins(d.s)))/60);
-const endH=Math.ceil(Math.max(...DATA.map(d=>mins(d.e)))/60);
+const startH=0; // fixed full-day grid: 00:00 - 24:00
+const endH=24;
 const H=(endH-startH)*PX;
 const dn=["vasárnap","hétfő","kedd","szerda","csütörtök","péntek","szombat"];
 const cal=document.getElementById("cal"),wrap=document.querySelector(".wrap");
